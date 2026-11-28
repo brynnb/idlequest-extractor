@@ -4,6 +4,9 @@ A converter for original EverQuest client files. It runs locally via CLI and use
 
 [IdleQuest](https://idlequest.net/), a browser-based recreation of EverQuest with idle-game mechanics, depends on the assets from this extractor, and is made available as part of building the Electron-wrapper that IdleQuest uses for desktop clients.
 
+<img width="2946" height="1764" alt="image" src="https://github.com/user-attachments/assets/ff4c19e7-97f1-43a2-a411-87bcda8746de" />
+
+
 ## Setup
 
 Install Node.js 24 or later, then clone this repository and run `npm ci`. Keep your original EverQuest client files in a separate folder. The classic-era client layout should include zone `.s3d` or `.eqg` archives, `sky.s3d`, global character archives, and `gequip*.s3d`.
