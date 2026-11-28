@@ -4,7 +4,7 @@ A converter for original EverQuest client files. It runs locally via CLI and use
 
 [IdleQuest](https://idlequest.net/), a browser-based recreation of EverQuest with idle-game mechanics, depends on the assets from this extractor, and is made available as part of building the Electron-wrapper that IdleQuest uses for desktop clients.
 
-This repository does not include any files or assets from the EverQuest client. You must provide those files yourself. Copies of the original installation disks are available for purchase online. 
+This repository does not include any files or assets from the EverQuest client. You must provide those files yourself. Physical copies of the original installation disks are available for purchase online through various retailers. 
 
 <img width="2946" height="1764" alt="image" src="https://github.com/user-attachments/assets/ff4c19e7-97f1-43a2-a411-87bcda8746de" />
 
