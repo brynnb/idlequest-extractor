@@ -1,0 +1,32 @@
+{
+  "name": "idlequest-extractor",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Headless converter from original EverQuest files to IdleQuest runtime assets",
+  "engines": { "node": ">=24" },
+  "bin": { "idlequest-extractor": "./scripts/convert_eq_assets.mjs" },
+  "scripts": {
+    "extract": "node scripts/convert_eq_assets.mjs",
+    "postinstall": "patch-package --error-on-fail",
+    "test": "node --test scripts/*.test.mjs scripts/lib/*.test.mjs"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.18.0",
+    "@babylonjs/loaders": "9.18.0",
+    "@babylonjs/serializers": "9.18.0",
+    "@gltf-transform/core": "4.4.0",
+    "@gltf-transform/extensions": "4.4.0",
+    "@gltf-transform/functions": "4.4.0",
+    "basisu": "1.16.3",
+    "esbuild": "0.21.5",
+    "gl-matrix": "3.4.4",
+    "jimp": "0.22.12",
+    "jszip": "3.10.1",
+    "p-limit": "7.3.0",
+    "patch-package": "8.0.1",
+    "sage-core": "0.0.38",
+    "sharp": "0.34.5"
+  }
+}

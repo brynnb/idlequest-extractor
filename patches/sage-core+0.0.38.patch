@@ -1,0 +1,234 @@
+diff --git a/node_modules/sage-core/lib/s3d/s3d-decoder.js b/node_modules/sage-core/lib/s3d/s3d-decoder.js
+index a45870d..543b8b3 100644
+--- a/node_modules/sage-core/lib/s3d/s3d-decoder.js
++++ b/node_modules/sage-core/lib/s3d/s3d-decoder.js
+@@ -202,7 +202,7 @@ export class S3DDecoder {
+       const isAnimationDependent = Object.keys(animationMap).includes(baseName);
+       const animationSupplier = animationMap[baseName];
+ 
+-      let document, node;
++      let document, node, skeletonNodes;
+ 
+       if (isAnimationDependent && !this.animationSuppliers[animationSupplier]) {
+         // Time to load this up in memory
+@@ -226,14 +226,14 @@ export class S3DDecoder {
+         document = cloneDocument(this.animationSuppliers[animationSupplier]);
+         node = document.getRoot().listNodes()[0];
+         const animWriter = new S3DAnimationWriter(document);
+-        const skeletonNodesOriginal = animWriter.addNewSkeleton(skeleton);
++        skeletonNodes = animWriter.addNewSkeleton(skeleton);
+         const anims = document.getRoot().listAnimations();
+         anims.forEach((anim) => {
+           anim.listChannels().forEach((channel) => {
+             const target = channel.getTargetNode();
+             if (target) {
+               const nodeName = target.getName();
+-              const sourceNode = skeletonNodesOriginal.find(
++              const sourceNode = skeletonNodes.find(
+                 (node) => node.getName() === nodeName
+               );
+               if (sourceNode) {
+@@ -242,52 +242,48 @@ export class S3DDecoder {
+             }
+           });
+         });
+-        const skin = document.createSkin('mesh-skeleton');
+-        skeletonNodesOriginal.forEach((node) => {
+-          skin.addJoint(node);
+-        });
+-        node.setSkin(skin).addChild(skeletonNodesOriginal[0]);
+-        await document.transform(unpartition());
+       }
+ 
+       node.setExtras({
+         secondaryMeshes: skeleton.secondaryMeshes.length,
+       });
+ 
+-      if (!isAnimationDependent) {
+-        const animWriter = new S3DAnimationWriter(document);
+-        const skeletonNodes = animWriter.addNewSkeleton(skeleton);
++      // A supplier fills gaps; it must not replace this model's own clips
++      // (for example, a skeleton's sit/collapse with a humanoid animation).
++      // Also build the native skeleton when no supplier file is available.
++      const animWriter = new S3DAnimationWriter(document);
++      skeletonNodes ??= animWriter.addNewSkeleton(skeleton);
++
++      if (isCharacterAnimation) {
++        animWriter.applyAnimationToSkeleton(
++          skeleton,
++          'pos',
++          isCharacterAnimation,
++          true,
++          skeletonNodes
++        );
++      }
+ 
+-        if (isCharacterAnimation) {
++      if (!secondary) {
++        for (const animationKey of Object.keys(skeleton.animations)) {
+           animWriter.applyAnimationToSkeleton(
+             skeleton,
+-            'pos',
++            animationKey,
+             isCharacterAnimation,
+-            true,
++            false,
+             skeletonNodes
+           );
+         }
++      }
+ 
+-        if (!secondary) {
+-          for (const animationKey of Object.keys(skeleton.animations)) {
+-            animWriter.applyAnimationToSkeleton(
+-              skeleton,
+-              animationKey,
+-              isCharacterAnimation,
+-              false,
+-              skeletonNodes
+-            );
+-          }
+-        }
+-
+-        const skin = document.createSkin('mesh-skeleton');
+-        for (const n of skeletonNodes) {
+-          skin.addJoint(n);
+-        }
+-        if (isAnimationSupplier) {
+-          this.animationSuppliers[baseName] = cloneDocument(document);
+-        }
+-        node.setSkin(skin).addChild(skeletonNodes[0]);
++      const skin = document.createSkin('mesh-skeleton');
++      for (const n of skeletonNodes) {
++        skin.addJoint(n);
++      }
++      node.setSkin(skin).addChild(skeletonNodes[0]);
++      await document.transform(unpartition());
++      if (isAnimationSupplier) {
++        this.animationSuppliers[baseName] = cloneDocument(document);
+       }
+ 
+       const materials = await this.getMaterials(
+@@ -427,7 +423,7 @@ export class S3DDecoder {
+         const bytes = await io.writeBinary(document);
+         const diskName = `${baseName}.glb`;
+         this.data[diskName] = bytes.buffer;
+-        writeEQFile(path, diskName, new Uint8Array(this.data[diskName]));
++        await writeEQFile(path, diskName, bytes);
+       });
+     }
+   }
+@@ -657,8 +653,10 @@ export class S3DDecoder {
+           for (let i = 0; i < matGroup.polygonCount; i++) {
+             const idc = mesh.indices[polygonIndex++];
+             const idxArr = [idc.v1, idc.v2, idc.v3];
+-
+-            prim.indices.push(...idxArr);
++            // Vertices below are emitted per triangle corner, not by source
++            // vertex index. Reusing the four source indices breaks sky quads.
++            const firstVertex = prim.vecs.length / 3;
++            prim.indices.push(firstVertex, firstVertex + 1, firstVertex + 2);
+             prim.vecs.push(
+               ...idxArr.flatMap((idx) => [
+                 mesh.vertices[idx][0] + mesh.center[0],
+@@ -983,7 +981,7 @@ export class S3DDecoder {
+           uv            : [],
+           // vertexMapping will hold, in order, the original WLD index for each deduplicated vertex.
+           vertexMapping : [],
+-          // vertexDedupMap maps a JSON key (transformed position + normal) to the deduplicated vertex index.
++          // Preserve texture seams when otherwise identical corners share a position and normal.
+           vertexDedupMap: new Map(),
+         };
+         gltfMesh.addPrimitive(sharedPrimitive.gltfPrim);
+@@ -1012,10 +1010,12 @@ export class S3DDecoder {
+         // For each vertex of the triangle...
+         const triangleIndices = [];
+         for (let k = 0; k < 3; k++) {
+-          // Build a key from the transformed position and normal.
++          // UVs are part of vertex identity, just as in exportZone. Merging
++          // across a texture seam collapses valid faces into stretched strips.
+           const key = JSON.stringify({
+             pos : transformedPositions[k],
+             norm: transformedNormals[k],
++            uv  : uvs[k],
+           });
+           let dedupIndex;
+           if (sharedPrimitive.vertexDedupMap.has(key)) {
+diff --git a/node_modules/sage-core/lib/util/animation-helper.js b/node_modules/sage-core/lib/util/animation-helper.js
+index 675eb68..015766c 100644
+--- a/node_modules/sage-core/lib/util/animation-helper.js
++++ b/node_modules/sage-core/lib/util/animation-helper.js
+@@ -310,6 +310,14 @@ export class S3DAnimationWriter {
+       return;
+     }
+ 
++    // Replace a borrowed clip as a whole. Retaining both copies makes runtime
++    // selection ambiguous; mixing tracks can leave humanoid limbs in a native pose.
++    for (const existing of this.document.getRoot().listAnimations()) {
++      if (existing.getName() === animationKey) {
++        existing.dispose();
++      }
++    }
++
+     const modelPrefix = skeleton.modelBase; // e.g., 'elm'
+     const gltfAnimation = this.document.createAnimation(animationKey);
+ 
+diff --git a/node_modules/sage-core/lib/util/fileHandler.js b/node_modules/sage-core/lib/util/fileHandler.js
+index e77fb48..ad54cdc 100644
+--- a/node_modules/sage-core/lib/util/fileHandler.js
++++ b/node_modules/sage-core/lib/util/fileHandler.js
+@@ -327,24 +327,34 @@ export const getEQFileExists = async (directory, name) => {
+ 
+ let existingMetadata = {};
+ let needFirst = true;
+-export const appendObjectMetadata = async (key, path) => {
+-  existingMetadata = needFirst
+-    ? await getEQFile('data', 'objectPaths.json', 'json')
+-    : existingMetadata;
+-  if (existingMetadata === false) {
+-    existingMetadata = {};
+-  }
+-  needFirst = false;
+-  const upperKey = key.toUpperCase();
+-  const existing = existingMetadata[upperKey];
+-  if (!existing) {
+-    existingMetadata[upperKey] = path;
+-    await writeEQFile(
+-      'data',
+-      'objectPaths.json',
+-      JSON.stringify(existingMetadata, null, 4)
+-    );
+-  } else if (existing !== path) {
+-    // console.log(`Tried writing same object ${upperKey} different path ${path}`);
+-  }
++// Object exports run concurrently, so serialize this shared manifest's read-modify-write cycle.
++let objectMetadataWriteQueue = Promise.resolve();
++export const appendObjectMetadata = (key, path) => {
++  const update = objectMetadataWriteQueue.then(async () => {
++    existingMetadata = needFirst
++      ? await getEQFile('data', 'objectPaths.json', 'json')
++      : existingMetadata;
++    if (
++      !existingMetadata ||
++      typeof existingMetadata !== 'object' ||
++      Array.isArray(existingMetadata)
++    ) {
++      existingMetadata = {};
++    }
++    needFirst = false;
++    const upperKey = key.toUpperCase();
++    const existing = existingMetadata[upperKey];
++    if (!existing) {
++      existingMetadata[upperKey] = path;
++      await writeEQFile(
++        'data',
++        'objectPaths.json',
++        JSON.stringify(existingMetadata, null, 4)
++      );
++    } else if (existing !== path) {
++      // console.log(`Tried writing same object ${upperKey} different path ${path}`);
++    }
++  });
++  objectMetadataWriteQueue = update.catch(() => {});
++  return update;
+ };
